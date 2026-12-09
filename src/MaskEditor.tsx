@@ -26,7 +26,12 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
   const work = useRef(cloneCanvas(result));
   const undoStack = useRef<ImageData[]>([]);
   const redoStack = useRef<ImageData[]>([]);
-  const [mode, setMode] = useState<'erase' | 'restore'>('erase');
+  const [mode, setMode] = useState<'erase' | 'restore' | 'magic'>('erase');
+  const [tolerance, setTolerance] = useState(28);
+  const [global, setGlobal] = useState(false);
+  const lastMagic = useRef<{ seed: [number, number]; before: ImageData } | null>(null);
+  const tap = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const srcData = useRef<ImageData | null>(null);
   const [size, setSize] = useState(26); // diametro del pennello sullo schermo, px
   const [ghost, setGhost] = useState(true);
   const [view, setView] = useState<View>({ z: 1, tx: 0, ty: 0 });
@@ -163,6 +168,78 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
   };
 
   /* ---------- gesti ---------- */
+  /* ---------- gomma magica ---------- */
+  const source = () => {
+    if (!srcData.current) srcData.current = original.getContext('2d')!.getImageData(0, 0, original.width, original.height);
+    return srcData.current;
+  };
+
+  /** Cancella i pixel di colore simile al punto toccato: la zona attaccata, o tutta l'immagine. */
+  const magicErase = (sx: number, sy: number, tol: number, all: boolean) => {
+    const src = source();
+    const W = src.width, H = src.height, d = src.data;
+    const x0 = Math.round(sx), y0 = Math.round(sy);
+    if (x0 < 0 || y0 < 0 || x0 >= W || y0 >= H) return false;
+    const w = work.current, wctx = w.getContext('2d')!;
+    const out = wctx.getImageData(0, 0, W, H);
+    const o = out.data;
+    const s0 = (y0 * W + x0) * 4;
+    const r0 = d[s0], g0 = d[s0 + 1], b0 = d[s0 + 2];
+    const lim = (tol / 100) ** 2 * 3 * 255 * 255 * 0.6;
+    const near = (i: number) => {
+      const dr = d[i] - r0, dg = d[i + 1] - g0, db = d[i + 2] - b0;
+      return dr * dr * 0.9 + dg * dg * 1.2 + db * db * 0.9 <= lim;
+    };
+    const mask = new Uint8Array(W * H);
+    if (all) {
+      for (let p = 0; p < W * H; p++) if (near(p * 4)) mask[p] = 1;
+    } else {
+      const stack = new Int32Array(W * H);
+      let top = 0;
+      stack[top++] = y0 * W + x0;
+      mask[y0 * W + x0] = 1;
+      while (top) {
+        const p = stack[--top];
+        const x = p % W, y = (p / W) | 0;
+        const tryPush = (q: number) => { if (!mask[q] && near(q * 4)) { mask[q] = 1; stack[top++] = q; } };
+        if (x > 0) tryPush(p - 1);
+        if (x < W - 1) tryPush(p + 1);
+        if (y > 0) tryPush(p - W);
+        if (y < H - 1) tryPush(p + W);
+      }
+    }
+    // cancella, ammorbidendo il bordo di un pixel
+    for (let p = 0; p < W * H; p++) {
+      if (mask[p]) { o[p * 4 + 3] = 0; continue; }
+      const x = p % W;
+      const edge = (x > 0 && mask[p - 1]) || (x < W - 1 && mask[p + 1]) || (p >= W && mask[p - W]) || (p < W * (H - 1) && mask[p + W]);
+      if (edge) o[p * 4 + 3] = o[p * 4 + 3] >> 1;
+    }
+    wctx.putImageData(out, 0, 0);
+    paint();
+    return true;
+  };
+
+  const applyMagic = (seed: [number, number]) => {
+    const w = work.current;
+    const before = w.getContext('2d')!.getImageData(0, 0, w.width, w.height);
+    if (!magicErase(seed[0], seed[1], tolerance, global)) return;
+    undoStack.current.push(before);
+    if (undoStack.current.length > 25) undoStack.current.shift();
+    redoStack.current = [];
+    lastMagic.current = { seed, before };
+    haptic(10);
+    force((n) => n + 1);
+  };
+
+  /** Cambiando tolleranza o modalità, rifà l'ultimo tocco della gomma magica. */
+  const redoMagic = (tol: number, all: boolean) => {
+    const lm = lastMagic.current;
+    if (!lm) return;
+    work.current.getContext('2d')!.putImageData(lm.before, 0, 0);
+    magicErase(lm.seed[0], lm.seed[1], tol, all);
+  };
+
   const startStroke = () => {
     const w = work.current;
     undoStack.current.push(w.getContext('2d')!.getImageData(0, 0, w.width, w.height));
@@ -190,11 +267,14 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
     pointers.current.set(e.pointerId, p);
     if (pointers.current.size === 2) {
       cancelStroke();
+      if (tap.current) tap.current.moved = true;
       setCursor(null);
       pinch.current = { ...pinchState(), v: viewRef.current };
       return;
     }
     if (pointers.current.size > 2) return;
+    if (mode === 'magic') { tap.current = { ...p, moved: false }; return; }
+    lastMagic.current = null;
     startStroke();
     dab(...toImage(p));
     setCursor({ ...p, touch: e.pointerType !== 'mouse' });
@@ -212,6 +292,8 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
       setView(clampView({ z, tx: s.cx - (st.cx - st.v.tx) * k, ty: s.cy - (st.cy - st.v.ty) * k }));
       return;
     }
+    if (tap.current && Math.hypot(p.x - tap.current.x, p.y - tap.current.y) > 8) tap.current.moved = true;
+    if (mode === 'magic') { setCursor({ ...p, touch: e.pointerType !== 'mouse' }); return; }
     if (stroke.current.active) {
       dab(...toImage(p));
       if (e.pointerType !== 'mouse') drawLoupe(p);
@@ -221,6 +303,10 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
 
   const onUp = (e: React.PointerEvent) => {
     pointers.current.delete(e.pointerId);
+    if (mode === 'magic' && tap.current && pointers.current.size === 0) {
+      if (!tap.current.moved && e.type === 'pointerup') applyMagic(toImage(local(e)));
+      tap.current = null;
+    }
     if (pointers.current.size < 2) pinch.current = null;
     if (stroke.current.active && pointers.current.size === 0) {
       stroke.current = { last: null, active: false };
@@ -266,7 +352,10 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
             imageRendering: view.z * base.b > 2.5 ? 'pixelated' : 'auto',
           }}
         />
-        {cursor && (
+        {cursor && mode === 'magic' && !cursor.touch && (
+          <span className="magic-cursor" style={{ left: cursor.x, top: cursor.y }} />
+        )}
+        {cursor && mode !== 'magic' && (
           <span className={mode === 'erase' ? 'brush-ring erase' : 'brush-ring'}
             style={{ width: size, height: size, left: cursor.x - size / 2, top: cursor.y - size / 2 }} />
         )}
@@ -279,17 +368,39 @@ export function MaskEditor({ original, result, onDone, onCancel }: {
           <button aria-label="Ingrandisci" onClick={() => zoomAt(1.5, center().x, center().y)} disabled={view.z >= MAX_Z}><Icon name="plus" size={18} /></button>
         </div>
       </div>
-      <p className="hint mask-hint">Un dito per {mode === 'erase' ? 'cancellare' : 'ripristinare'}, due dita per ingrandire e spostarti.</p>
+      <p className="hint mask-hint">
+        {mode === 'magic'
+          ? 'Tocca lo sfondo: sparisce tutta la zona di colore simile. Due dita per ingrandire.'
+          : `Un dito per ${mode === 'erase' ? 'cancellare' : 'ripristinare'}, due dita per ingrandire e spostarti.`}
+      </p>
 
       <div className="seg" role="radiogroup" aria-label="Pennello">
         <button role="radio" aria-checked={mode === 'erase'} className={mode === 'erase' ? 'on' : ''} onClick={() => setMode('erase')}>Cancella</button>
+        <button role="radio" aria-checked={mode === 'magic'} className={mode === 'magic' ? 'on' : ''} onClick={() => setMode('magic')}>
+          <Icon name="sparkle" size={16} /> Gomma magica
+        </button>
         <button role="radio" aria-checked={mode === 'restore'} className={mode === 'restore' ? 'on' : ''} onClick={() => setMode('restore')}>Ripristina</button>
       </div>
+      {mode === 'magic' ? (
+        <>
+          <label className="range">
+            <span>Tolleranza</span>
+            <input type="range" min={4} max={70} value={tolerance}
+              onChange={(e) => { const t = +e.target.value; setTolerance(t); redoMagic(t, global); }} />
+            <output className="range-val">{tolerance}</output>
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={global} onChange={(e) => { setGlobal(e.target.checked); redoMagic(tolerance, e.target.checked); }} />
+            <span>Anche le zone staccate (es. lo spazio tra braccio e busto)</span>
+          </label>
+        </>
+      ) : (
       <label className="range">
         <span>Pennello</span>
         <span className="brush-dot" style={{ width: Math.max(6, size * 0.6), height: Math.max(6, size * 0.6) }} aria-hidden="true" />
         <input type="range" min={6} max={70} value={size} onChange={(e) => setSize(+e.target.value)} />
       </label>
+      )}
       <label className="toggle">
         <input type="checkbox" checked={ghost} onChange={(e) => setGhost(e.target.checked)} />
         <span>Mostra in trasparenza le parti tolte</span>

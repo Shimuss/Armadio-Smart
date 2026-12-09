@@ -248,6 +248,10 @@ textarea { resize: vertical; }
 .zoom-ctl button:disabled { opacity: .3; }
 .zoom-ctl .zoom-val { padding: 0 6px; min-width: 52px; }
 .mask-hint { margin: -4px 0 0; font-size: 13px; }
+.magic-cursor { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; pointer-events: none; border-radius: 50%; border: 1.5px solid var(--ink); box-shadow: 0 0 0 1.5px #fff; }
+.magic-cursor::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: var(--ink); }
+.mask-editor .seg button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0 8px; font-size: 14px; }
+.range-val { min-width: 28px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 550; }
 .brush-dot { flex: none; border-radius: 50%; background: var(--ink); }
 .range { display: flex; align-items: center; gap: 12px; font-weight: 600; font-size: 14px; }
 .range input { flex: 1; accent-color: var(--ink); }
