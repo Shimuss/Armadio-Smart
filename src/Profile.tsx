@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { exportBackup, importBackup } from './db';
 import { useBlobUrl } from './hooks';
-import { blobToCanvas, canvasToBlob, removeBg } from './imaging';
+import { blobToCanvas, canvasToBlob, colorHexOf, removeBg } from './imaging';
 import { mannequinSvg, svgToDataUrl } from './mannequin';
 import { useStore } from './store';
 import type { Measurements } from './types';
-import { Chips, download, Icon } from './ui';
+import { Chips, download, Icon, useFeedback } from './ui';
 
 const ALL = 'Tutte';
 
@@ -18,8 +18,9 @@ const FIELDS: [keyof Measurements, string, number, number][] = [
   ['inseam', 'Interno gamba', 60, 100],
 ];
 
-export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }) {
+export function Profile({ onOpenOutfit, onNewOutfit }: { onOpenOutfit: (id: string) => void; onNewOutfit?: () => void }) {
   const { outfits, outfitUrls, settings, saveSettings, reload, items } = useStore();
+  const { confirm } = useFeedback();
   const [occ, setOcc] = useState(ALL);
   const [m, setM] = useState(settings.measurements);
   const [busy, setBusy] = useState('');
@@ -35,6 +36,11 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
     for (const o of outfits) c[o.occasion] = (c[o.occasion] ?? 0) + 1;
     return c;
   }, [outfits]);
+  const topColor = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const i of items) if (i.color) c[i.color] = (c[i.color] ?? 0) + 1;
+    return Object.entries(c).sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  }, [items]);
   const occList = [ALL, ...settings.occasions.filter((o) => counts[o])];
   const shown = outfits.filter((o) => occ === ALL || o.occasion === occ);
   const saveTimer = useRef<number>(undefined);
@@ -64,12 +70,24 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
     <section className="page">
       <header className="page-head">
         <h1>Profilo</h1>
-        <p className="sub">{items.length === 1 ? "1 capo" : `${items.length} capi`} e {outfits.length} outfit</p>
+        <p className="sub">Il tuo lookbook e le tue misure</p>
       </header>
 
-      <h2 className="section-title">I tuoi outfit</h2>
+      <div className="stats">
+        <div><b>{items.length}</b><span>{items.length === 1 ? 'capo' : 'capi'}</span></div>
+        <div><b>{outfits.length}</b><span>outfit</span></div>
+        <div>
+          <b className="stat-color">{topColor ? <><i style={{ background: colorHexOf(topColor) }} />{topColor}</> : '—'}</b>
+          <span>colore più presente</span>
+        </div>
+      </div>
+
+      <h2 className="section-title">Lookbook</h2>
       {outfits.length === 0 ? (
-        <p className="muted pad">Gli outfit che salvi nella sezione Outfit compaiono qui, divisi per occasione.</p>
+        <div className="empty small card">
+          <p>Gli outfit che salvi compaiono qui, divisi per occasione.</p>
+          {onNewOutfit && <button className="btn primary" onClick={onNewOutfit}><Icon name="outfit" size={18} /> Crea il primo outfit</button>}
+        </div>
       ) : (
         <>
           <Chips options={occList} value={occ} onChange={setOcc} counts={counts} />
@@ -117,7 +135,7 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
       <input ref={photoInput} type="file" accept="image/*" hidden onChange={(e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
-        if (f) void setPhoto(f, confirm('Tolgo lo sfondo dalla foto? Così i capi si vedono meglio.'));
+        if (f) void confirm({ title: 'Togliere lo sfondo?', body: 'Con lo sfondo tolto i capi si vedono meglio sulla tua figura.', ok: 'Togli lo sfondo', cancel: 'Tienila così' }).then((c) => setPhoto(f, c));
       }} />
       {busy && <p className="muted" aria-live="polite">{busy}</p>}
       <p className="hint">Foto e misure restano solo su questo telefono.</p>
@@ -171,7 +189,7 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
       <input ref={backupInput} type="file" accept="application/json,.json" hidden onChange={async (e) => {
         const f = e.target.files?.[0];
         e.target.value = '';
-        if (!f || !confirm('Il backup sostituisce tutti i capi e gli outfit di questo telefono. Continuare?')) return;
+        if (!f || !(await confirm({ title: 'Ripristinare il backup?', body: 'Sostituisce tutti i capi e gli outfit di questo telefono.', ok: 'Ripristina', danger: true }))) return;
         try { await importBackup(f); await reload(); setMsg('Backup ripristinato.'); }
         catch (err) { setMsg((err as Error).message || 'Backup non leggibile.'); }
       }} />

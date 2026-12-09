@@ -1,4 +1,4 @@
-import type Konva from 'konva';
+import Konva from 'konva';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer as KLayer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
 import { uid } from './db';
@@ -7,7 +7,7 @@ import { bodyGeometry, DEFAULT_POSE, defaultPlacement, mannequinSvg, svgToDataUr
 import { PosePanel } from './PosePanel';
 import { useStore } from './store';
 import { STAGE_H, STAGE_W, type Base, type Item, type Layer, type Outfit, type Pose } from './types';
-import { Chips, Field, Icon, Sheet } from './ui';
+import { Chips, Field, haptic, Icon, Sheet, useFeedback } from './ui';
 import { COLS, defaultMesh, isDefaultMesh, renderWarp, ROWS } from './warp';
 
 const TAPE = '#efc13a';
@@ -23,6 +23,7 @@ function LayerNode({ layer, url, selected, shaping, scale, attach, onSelect, onC
   const img = useHtmlImage(url);
   const groupRef = useRef<Konva.Group>(null);
   const imgRef = useRef<Konva.Image>(null);
+  const appeared = useRef(false);
   const [live, setLive] = useState<number[] | null>(null);
   const mesh = live ?? layer.mesh ?? defaultMesh();
   // durante il trascinamento dei punti: anteprima più leggera
@@ -38,6 +39,17 @@ function LayerNode({ layer, url, selected, shaping, scale, attach, onSelect, onC
     n.cache({ pixelRatio: Math.min(1, 1.5 * scale) + 0.2 });
     n.drawHitFromCache(30);
   }, [warped, live, layer.w, layer.h, scale]);
+
+  // il capo "cade" sulla figura quando lo indossi
+  useEffect(() => {
+    const n = groupRef.current;
+    if (!n || !img || appeared.current) return;
+    appeared.current = true;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    n.opacity(0); n.y(layer.y - 26);
+    n.to({ opacity: 1, y: layer.y, duration: 0.32, easing: Konva.Easings.BackEaseOut });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [img]);
 
   if (!img || !warped) return null;
   const [u0, v0, u1, v1] = warped.box;
@@ -148,6 +160,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   outfitId: string | null; onOpen: (id: string | null) => void; onSaved: () => void;
 }) {
   const { items, itemUrls, settings, outfits, saveOutfit, removeOutfit, saveSettings } = useStore();
+  const { toast, confirm } = useFeedback();
   const existing = outfits.find((o) => o.id === outfitId);
   const [hist, setHist] = useState<Hist>({ now: [], past: [], future: [] });
   const [base, setBase] = useState<Base>(settings.photo ? settings.base : 'mannequin');
@@ -156,7 +169,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   const [selKey, setSelKey] = useState<string | null>(null);
   const [cat, setCat] = useState<string>('');
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
+  const [celebrate, setCelebrate] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -175,7 +188,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   useLayoutEffect(() => {
     const el = wrapRef.current!;
     const ro = new ResizeObserver(() => {
-      const maxByHeight = (window.innerHeight - 300) * (STAGE_W / STAGE_H);
+      const maxByHeight = (window.innerHeight - 330) * (STAGE_W / STAGE_H);
       setWidth(Math.max(240, Math.min(el.clientWidth, maxByHeight, 520)));
     });
     ro.observe(el);
@@ -238,7 +251,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
     commit(arr);
   };
 
-  const flash = (t: string) => { setToast(t); setTimeout(() => setToast(''), 2200); };
+  const flash = (t: string, icon = 'check') => toast(t, icon);
 
   const doSave = async (name: string, occasion: string, asNew: boolean) => {
     setSelKey(null);
@@ -258,7 +271,10 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
     await saveOutfit(o);
     setSaving(false);
     onOpen(o.id);
-    flash('Outfit salvato');
+    haptic([12, 40, 18]);
+    setCelebrate(Date.now());
+    setTimeout(() => setCelebrate(0), 1300);
+    flash(existing && !asNew ? 'Outfit aggiornato' : 'Outfit salvato nel profilo', 'heart');
     onSaved();
   };
 
@@ -271,7 +287,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
       <header className="page-head row">
         <div className="grow">
           <h1>{existing ? existing.name : 'Nuovo outfit'}</h1>
-          <p className="sub">{existing ? existing.occasion : 'Tocca un capo qui sotto per indossarlo'}</p>
+          <p className="sub">{existing ? existing.occasion : 'Non ancora salvato'}</p>
         </div>
         <button className="icon-btn" onClick={undo} disabled={!hist.past.length} aria-label="Annulla"><Icon name="undo" /></button>
         <button className="icon-btn" onClick={redo} disabled={!hist.future.length} aria-label="Ripeti"><Icon name="redo" /></button>
@@ -282,18 +298,20 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
         <div className="seg small" role="radiogroup" aria-label="Su chi provare">
           <button role="radio" aria-checked={base === 'mannequin'} className={base === 'mannequin' ? 'on' : ''} onClick={() => setBase('mannequin')}>Manichino</button>
           <button role="radio" aria-checked={base === 'photo'} className={base === 'photo' ? 'on' : ''}
-            onClick={() => settings.photo ? setBase('photo') : flash('Aggiungi la tua foto nel Profilo')}>La mia foto</button>
+            onClick={() => settings.photo ? setBase('photo') : flash('Aggiungi la tua foto nel Profilo', 'camera')}>La mia foto</button>
         </div>
         {base === 'mannequin' && (
-          <button className={posing ? 'btn small on-tape' : 'btn ghost small'} aria-pressed={posing}
+          <button className={posing ? 'btn small on-tape' : 'btn small'} aria-pressed={posing}
             onClick={() => { setSelKey(null); setPosing((v) => !v); }}>Posa</button>
         )}
         <span className="grow" />
         {existing && (
           <>
-            <button className="btn ghost small" onClick={() => onOpen(null)}>Nuovo</button>
+            <button className="icon-btn soft" aria-label="Nuovo outfit" onClick={() => onOpen(null)}><Icon name="plus" size={20} /></button>
             <button className="icon-btn" aria-label="Elimina outfit" onClick={async () => {
-              if (confirm(`Eliminare "${existing.name}"?`)) { await removeOutfit(existing.id); onOpen(null); }
+              if (await confirm({ title: `Eliminare "${existing.name}"?`, body: 'L\'outfit sparisce dal profilo. I capi restano nell\'armadio.', ok: 'Elimina', danger: true })) {
+                await removeOutfit(existing.id); onOpen(null); toast('Outfit eliminato', 'trash');
+              }
             }}><Icon name="trash" size={20} /></button>
           </>
         )}
@@ -328,7 +346,15 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
             </KLayer>
           </Stage>
         </div>
-        {toast && <div className="toast" role="status">{toast}</div>}
+        {celebrate > 0 && (
+          <div className="saved-stamp" key={celebrate} aria-hidden="true"><Icon name="check" size={34} /></div>
+        )}
+        {layers.length === 0 && (
+          <div className="stage-hint" aria-hidden="true">
+            <Icon name="arrow" size={18} />
+            <span>Scegli un capo qui sotto per indossarlo</span>
+          </div>
+        )}
       </div>
 
       {posing && base === 'mannequin' ? (

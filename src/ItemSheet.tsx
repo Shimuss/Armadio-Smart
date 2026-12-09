@@ -8,7 +8,7 @@ import {
 import { MaskEditor } from './MaskEditor';
 import { useStore } from './store';
 import { SEASONS, type Item } from './types';
-import { Field, Icon, Sheet } from './ui';
+import { Field, haptic, Icon, Sheet, useFeedback } from './ui';
 
 type Draft = Omit<Item, 'image' | 'w' | 'h'>;
 
@@ -16,6 +16,7 @@ export function ItemSheet({ item, defaultCategory, onClose }: {
   item?: Item; defaultCategory?: string; onClose: () => void;
 }) {
   const { settings, saveItem, removeItem, saveSettings } = useStore();
+  const { toast, confirm } = useFeedback();
   const [step, setStep] = useState<'source' | 'working' | 'edit' | 'mask'>(item ? 'edit' : 'source');
   const [cutout, setCutout] = useState(true);
   const [progress, setProgress] = useState<{ f: number; phase: string }>({ f: 0, phase: '' });
@@ -72,6 +73,8 @@ export function ItemSheet({ item, defaultCategory, onClose }: {
     if (!preview) return;
     const c = await blobToCanvas(preview, 4000);
     await saveItem({ ...d, name: d.name.trim() || d.category, image: preview, w: c.width, h: c.height });
+    haptic(15);
+    toast(item ? 'Modifiche salvate' : 'Appeso nell\'armadio', item ? 'check' : 'hanger');
     onClose();
   };
 
@@ -100,7 +103,9 @@ export function ItemSheet({ item, defaultCategory, onClose }: {
         <>
           {item && (
             <button className="btn danger ghost" onClick={async () => {
-              if (confirm('Eliminare questo capo? Sparirà anche dagli outfit.')) { await removeItem(item.id); onClose(); }
+              if (await confirm({ title: 'Eliminare questo capo?', body: 'Sparirà anche dagli outfit in cui lo usi.', ok: 'Elimina', danger: true })) {
+                await removeItem(item.id); toast('Capo eliminato', 'trash'); onClose();
+              }
             }}><Icon name="trash" size={18} /> Elimina</button>
           )}
           <span className="grow" />
