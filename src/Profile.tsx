@@ -9,13 +9,13 @@ import { Chips, download, Icon } from './ui';
 
 const ALL = 'Tutte';
 
-const FIELDS: [keyof Measurements, string][] = [
-  ['height', 'Altezza'],
-  ['shoulders', 'Larghezza spalle'],
-  ['bust', 'Seno / torace'],
-  ['waist', 'Vita'],
-  ['hips', 'Fianchi'],
-  ['inseam', 'Interno gamba'],
+const FIELDS: [keyof Measurements, string, number, number][] = [
+  ['height', 'Altezza', 140, 205],
+  ['shoulders', 'Larghezza spalle', 30, 56],
+  ['bust', 'Seno / torace', 70, 140],
+  ['waist', 'Vita', 50, 130],
+  ['hips', 'Fianchi', 70, 150],
+  ['inseam', 'Interno gamba', 60, 100],
 ];
 
 export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }) {
@@ -28,7 +28,7 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
   const photoInput = useRef<HTMLInputElement>(null);
   const backupInput = useRef<HTMLInputElement>(null);
   const photoUrl = useBlobUrl(settings.photo);
-  const mannequinUrl = useMemo(() => svgToDataUrl(mannequinSvg(m)), [m]);
+  const mannequinUrl = useMemo(() => svgToDataUrl(mannequinSvg(m, settings.pose)), [m, settings.pose]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { [ALL]: outfits.length };
@@ -37,7 +37,15 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
   }, [outfits]);
   const occList = [ALL, ...settings.occasions.filter((o) => counts[o])];
   const shown = outfits.filter((o) => occ === ALL || o.occasion === occ);
-  const dirty = FIELDS.some(([k]) => m[k] !== settings.measurements[k]);
+  const saveTimer = useRef<number>(undefined);
+  const changeMeasure = (next: Measurements) => {
+    if (next.inseam >= next.height * 0.6) next = { ...next, inseam: Math.round(next.height * 0.6) - 1 };
+    setM(next);
+    window.clearTimeout(saveTimer.current);
+    saveTimer.current = window.setTimeout(() => void saveSettings({ ...settingsRef.current, measurements: next }), 350);
+  };
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const setPhoto = async (f: File, cutout: boolean) => {
     setBusy(cutout ? 'Tolgo lo sfondo dalla foto…' : 'Salvo la foto…');
@@ -115,28 +123,19 @@ export function Profile({ onOpenOutfit }: { onOpenOutfit: (id: string) => void }
       <p className="hint">Foto e misure restano solo su questo telefono.</p>
 
       <h2 className="section-title">Le mie misure</h2>
-      <div className="measures">
-        {FIELDS.map(([k, label]) => (
-          <label key={k} className="measure">
-            <span>{label}</span>
-            <span className="measure-in">
-              <input type="number" inputMode="decimal" min={20} max={250} value={m[k]}
-                onChange={(e) => setM({ ...m, [k]: Number(e.target.value) || 0 })} />
-              <small>cm</small>
-            </span>
-          </label>
-        ))}
-      </div>
-      {dirty && (
-        <div className="row">
-          <button className="btn ghost" onClick={() => setM(settings.measurements)}>Annulla</button>
-          <button className="btn primary" onClick={() => {
-            const ok = FIELDS.every(([k]) => m[k] >= 20 && m[k] <= 250) && m.inseam < m.height;
-            if (ok) void saveSettings({ ...settings, measurements: m });
-            else setMsg('Controlla le misure: devono essere tra 20 e 250 cm e l\'interno gamba minore dell\'altezza.');
-          }}>Salva misure</button>
+      <div className="measures-wrap">
+        <figure className="measure-preview" aria-hidden="true"><img src={mannequinUrl} alt="" /></figure>
+        <div className="sliders column">
+          {FIELDS.map(([k, label, min, max]) => (
+            <label key={k} className="slider">
+              <span className="slider-head"><span>{label}</span><output>{m[k]} cm</output></span>
+              <input type="range" min={min} max={max} step={1} value={Math.min(max, Math.max(min, m[k]))}
+                onChange={(e) => changeMeasure({ ...m, [k]: Number(e.target.value) })} />
+            </label>
+          ))}
         </div>
-      )}
+      </div>
+      <p className="hint">Il manichino si aggiorna mentre muovi i cursori; le misure si salvano da sole.</p>
 
       <h2 className="section-title">Occasioni</h2>
       <div className="chips wrap">

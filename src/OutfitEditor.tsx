@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Circle, Group, Image as KImage, Layer as KLayer, Line, Rect, Stage, Text, Transformer } from 'react-konva';
 import { uid } from './db';
 import { useBlobUrl, useHtmlImage } from './hooks';
-import { bodyGeometry, defaultPlacement, mannequinSvg, svgToDataUrl } from './mannequin';
+import { bodyGeometry, DEFAULT_POSE, defaultPlacement, mannequinSvg, svgToDataUrl } from './mannequin';
+import { PosePanel } from './PosePanel';
 import { useStore } from './store';
-import { STAGE_H, STAGE_W, type Base, type Item, type Layer, type Outfit } from './types';
+import { STAGE_H, STAGE_W, type Base, type Item, type Layer, type Outfit, type Pose } from './types';
 import { Chips, Field, Icon, Sheet } from './ui';
 import { COLS, defaultMesh, isDefaultMesh, renderWarp, ROWS } from './warp';
 
@@ -146,10 +147,12 @@ type Hist = { now: Layer[]; past: Layer[][]; future: Layer[][] };
 export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   outfitId: string | null; onOpen: (id: string | null) => void; onSaved: () => void;
 }) {
-  const { items, itemUrls, settings, outfits, saveOutfit, removeOutfit } = useStore();
+  const { items, itemUrls, settings, outfits, saveOutfit, removeOutfit, saveSettings } = useStore();
   const existing = outfits.find((o) => o.id === outfitId);
   const [hist, setHist] = useState<Hist>({ now: [], past: [], future: [] });
   const [base, setBase] = useState<Base>(settings.photo ? settings.base : 'mannequin');
+  const [pose, setPose] = useState<Pose>(settings.pose ?? DEFAULT_POSE);
+  const [posing, setPosing] = useState(false);
   const [selKey, setSelKey] = useState<string | null>(null);
   const [cat, setCat] = useState<string>('');
   const [saving, setSaving] = useState(false);
@@ -164,6 +167,8 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
     setHist({ now: existing?.layers ?? [], past: [], future: [] });
     setSelKey(null);
     if (existing) setBase(existing.base === 'photo' && !settings.photo ? 'mannequin' : existing.base);
+    setPose(existing?.pose ?? settings.pose ?? DEFAULT_POSE);
+    setPosing(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outfitId]);
 
@@ -180,7 +185,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   const scale = width / STAGE_W;
   const photoUrl = useBlobUrl(settings.photo);
   const photo = useHtmlImage(base === 'photo' ? photoUrl : undefined);
-  const mannequinUrl = useMemo(() => svgToDataUrl(mannequinSvg(settings.measurements)), [settings.measurements]);
+  const mannequinUrl = useMemo(() => svgToDataUrl(mannequinSvg(settings.measurements, pose)), [settings.measurements, pose]);
   const mannequin = useHtmlImage(base === 'mannequin' ? mannequinUrl : undefined);
 
   const photoRect = useMemo(() => {
@@ -246,7 +251,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
     const o: Outfit = {
       id: existing && !asNew ? existing.id : uid(),
       name: name.trim() || 'Outfit senza nome',
-      occasion, base, layers: hist.now, preview,
+      occasion, base, layers: hist.now, pose, preview,
       createdAt: existing && !asNew ? existing.createdAt : now,
       updatedAt: now,
     };
@@ -279,6 +284,10 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
           <button role="radio" aria-checked={base === 'photo'} className={base === 'photo' ? 'on' : ''}
             onClick={() => settings.photo ? setBase('photo') : flash('Aggiungi la tua foto nel Profilo')}>La mia foto</button>
         </div>
+        {base === 'mannequin' && (
+          <button className={posing ? 'btn small on-tape' : 'btn ghost small'} aria-pressed={posing}
+            onClick={() => { setSelKey(null); setPosing((v) => !v); }}>Posa</button>
+        )}
         <span className="grow" />
         {existing && (
           <>
@@ -322,6 +331,10 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
 
+      {posing && base === 'mannequin' ? (
+        <PosePanel pose={pose} onChange={setPose} onDone={() => { setPosing(false); void saveSettings({ ...settings, pose }); }} />
+      ) : (
+        <>
       <div className="tools" aria-label="Capo selezionato">
         {sel && shaping ? (
           <>
@@ -360,6 +373,8 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
           </>
         )}
       </div>
+        </>
+      )}
 
       {saving && (
         <SaveSheet initial={{ name: existing?.name ?? '', occasion: existing?.occasion ?? '' }} occasions={settings.occasions}

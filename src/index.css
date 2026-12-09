@@ -231,3 +231,19 @@ textarea { resize: vertical; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ---------- cursori ---------- */
+.sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+.sliders.column { grid-template-columns: 1fr; gap: 4px; }
+.slider { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.slider.wide { grid-column: 1 / -1; }
+.slider-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13.5px; font-weight: 600; }
+.slider-head output { font-variant-numeric: tabular-nums; font-weight: 500; color: var(--muted); }
+.slider input[type=range] { width: 100%; height: 32px; margin: 0; accent-color: var(--ink); touch-action: pan-y; }
+.measures-wrap { display: grid; grid-template-columns: 112px 1fr; gap: 14px; align-items: center; }
+.measure-preview { margin: 0; background: var(--well); border-radius: var(--r-sm); }
+.measure-preview img { width: 100%; aspect-ratio: 3/4; }
+
+.pose-panel { display: flex; flex-direction: column; gap: 10px; padding-top: 12px; }
+.panel-title { font-size: 19px; }
+.btn.on-tape { background: var(--tape); border-color: var(--tape); color: var(--tape-ink); }

@@ -28,12 +28,19 @@ export type Layer = {
 
 export type Base = 'photo' | 'mannequin';
 
+export type Pose = {
+  armL: number; armR: number;     // apertura del braccio, gradi dalla verticale
+  elbowL: number; elbowR: number; // piega del gomito verso il corpo, gradi
+  legs: number;                   // apertura delle gambe, gradi
+};
+
 export type Outfit = {
   id: string;
   name: string;
   occasion: string;
   base: Base;
   layers: Layer[];
+  pose?: Pose;
   preview: Blob;
   createdAt: number;
   updatedAt: number;
@@ -53,6 +60,7 @@ export type Settings = {
   occasions: string[];
   measurements: Measurements;
   base: Base;
+  pose?: Pose;
   photo?: Blob;
 };
 

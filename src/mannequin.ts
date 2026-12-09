@@ -1,4 +1,4 @@
-import { STAGE_H, STAGE_W, type Item, type Measurements } from './types';
+import { STAGE_H, STAGE_W, type Item, type Measurements, type Pose } from './types';
 
 /** Punti del corpo in unità della tela (600 x 800), calcolati dalle misure. */
 export function bodyGeometry(m: Measurements) {
@@ -35,74 +35,110 @@ function smoothClosed(pts: P[], t = 0.5) {
   return d + 'Z';
 }
 
-export function mannequinSvg(m: Measurements, fill = '#c9d0cc', stroke = '#9aa5a0') {
+export const POSES: { name: string; pose: Pose }[] = [
+  { name: 'Riposo', pose: { armL: 8, armR: 8, elbowL: 4, elbowR: 4, legs: 3 } },
+  { name: 'Braccia aperte', pose: { armL: 38, armR: 38, elbowL: 0, elbowR: 0, legs: 6 } },
+  { name: 'Mani sui fianchi', pose: { armL: 42, armR: 42, elbowL: 100, elbowR: 100, legs: 5 } },
+  { name: 'Mano sul fianco', pose: { armL: 8, armR: 42, elbowL: 4, elbowR: 100, legs: 4 } },
+  { name: 'Gambe aperte', pose: { armL: 14, armR: 14, elbowL: 6, elbowR: 6, legs: 12 } },
+  { name: 'Braccia in fuori', pose: { armL: 56, armR: 56, elbowL: 0, elbowR: 0, legs: 4 } },
+];
+export const DEFAULT_POSE: Pose = POSES[0].pose;
+
+const rad = (d: number) => (d * Math.PI) / 180;
+
+export function mannequinSvg(m: Measurements, pose: Pose = DEFAULT_POSE) {
   const g = bodyGeometry(m);
   const { cx } = g;
   const neckHalf = g.headR * 0.42;
   const neckTop = g.top + g.headR * 1.85;
-  const kneeY = g.crotchY + (g.feetY - g.crotchY) * 0.5;
-  const ankleY = g.feetY - g.fig * 0.025;
+  const defs: string[] = [];
+  const parts: string[] = [];
+  const stroke = 'stroke="#9aa5a0" stroke-width="1.5"';
+  let gid = 0;
+
+  /** Segmento di arto affusolato, con ombreggiatura che segue la sua direzione. */
+  const limb = (a: P, b: P, w0: number, w1: number) => {
+    const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l, ny = dx / l;
+    const id = `l${gid++}`;
+    const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, wm = Math.max(w0, w1) / 2;
+    defs.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${mx - nx * wm}" y1="${my - ny * wm}" x2="${mx + nx * wm}" y2="${my + ny * wm}">
+<stop offset="0" stop-color="#9aa49f"/><stop offset=".45" stop-color="#e0e6e2"/><stop offset="1" stop-color="#97a19c"/></linearGradient>`);
+    const p = (q: P, w: number, sgn: number) => `${(q[0] + nx * w / 2 * sgn).toFixed(1)} ${(q[1] + ny * w / 2 * sgn).toFixed(1)}`;
+    parts.push(`<path d="M${p(a, w0, 1)} L${p(b, w1, 1)} A${w1 / 2} ${w1 / 2} 0 0 1 ${p(b, w1, -1)} L${p(a, w0, -1)} A${w0 / 2} ${w0 / 2} 0 0 1 ${p(a, w0, 1)}Z" fill="url(#${id})" ${stroke}/>`);
+  };
+  const joint = (c: P, r: number) => parts.push(`<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${r.toFixed(1)}" fill="url(#head)" ${stroke}/>`);
+  const dir = (s: number, deg: number): P => [s * Math.sin(rad(deg)), Math.cos(rad(deg))];
+  const add = (a: P, d: P, k: number): P => [a[0] + d[0] * k, a[1] + d[1] * k];
+
+  // ---- gambe
+  const footRx = g.hipHalf * 0.24, footRy = g.fig * 0.014;
+  const hipJointY = g.hipY + (g.crotchY - g.hipY) * 0.25;
+  const legLen = g.feetY - footRy * 1.6 - hipJointY;
+  const feet: P[] = [];
+  const legs: (() => void)[] = [];
+  for (const s of [1, -1]) {
+    const H: P = [cx + s * g.hipHalf * 0.47, hipJointY];
+    const K = add(H, dir(s, pose.legs), legLen * 0.5);
+    const A = add(K, dir(s, pose.legs * 0.85), legLen * 0.5);
+    feet.push(A);
+    legs.push(() => {
+      limb(H, K, g.hipHalf * 0.98, g.hipHalf * 0.52);
+      limb(K, A, g.hipHalf * 0.5, g.hipHalf * 0.3);
+      joint(K, g.hipHalf * 0.24);
+      parts.push(`<ellipse cx="${A[0] + s * footRx * 0.25}" cy="${A[1] + footRy * 0.9}" rx="${footRx}" ry="${footRy}" fill="url(#head)" ${stroke}/>`);
+    });
+  }
+  const floorX = (feet[0][0] + feet[1][0]) / 2, spread = Math.abs(feet[0][0] - feet[1][0]);
+  parts.push(`<ellipse cx="${floorX}" cy="${g.feetY - footRy * 0.2}" rx="${spread / 2 + g.hipHalf * 0.9}" ry="${g.fig * 0.022}" fill="url(#floor)"/>`);
+  legs.forEach((f) => f());
+
+  // ---- busto
   const side = (s: 1 | -1): P[] => [
     [cx + s * neckHalf, neckTop],
     [cx + s * neckHalf * 1.2, g.shoulderY - 4],
     [cx + s * g.shHalf, g.shoulderY + 8],
-    [cx + s * Math.max(g.bustHalf, g.shHalf * 0.82), g.bustY],
+    [cx + s * Math.max(g.bustHalf, g.shHalf * 0.82) * 0.98, g.bustY - g.fig * 0.02],
+    [cx + s * g.bustHalf, g.bustY],
     [cx + s * g.waistHalf, g.waistY],
     [cx + s * g.hipHalf, g.hipY],
-    [cx + s * g.hipHalf * 0.6, kneeY],
-    [cx + s * g.hipHalf * 0.42, ankleY],
-    [cx + s * g.hipHalf * 0.13, ankleY],
-    [cx + s * g.hipHalf * 0.14, kneeY],
+    [cx + s * g.hipHalf * 0.96, g.crotchY - g.fig * 0.01],
+    [cx + s * g.hipHalf * 0.3, g.crotchY + g.fig * 0.006],
   ];
-  const right = side(1);
-  const left = side(-1).reverse();
-  const body = smoothClosed([...right, [cx, g.crotchY], ...left], 0.55);
+  const torso = smoothClosed([...side(1), [cx, g.crotchY + g.fig * 0.01], ...side(-1).reverse()], 0.5);
+  parts.push(`<path d="${torso}" fill="url(#vol)" ${stroke}/><path d="${torso}" fill="url(#top)"/>`);
+  parts.push(`<ellipse cx="${cx}" cy="${g.top + g.headR}" rx="${g.headR * 0.8}" ry="${g.headR}" fill="url(#head)" ${stroke}/>`);
 
+  // ---- braccia (davanti al busto)
   const armW = g.shHalf * 0.27;
-  const arm = (s: 1 | -1) => {
-    const outerX = (f: number) => cx + s * f;
-    const elbowOut = Math.max(g.bustHalf, g.waistHalf + armW * 0.4, g.shHalf * 0.9) + armW;
-    const wristOut = g.hipHalf + armW * 0.75;
-    const pts: P[] = [
-      [outerX(g.shHalf - armW * 0.2), g.shoulderY + 4],
-      [outerX(g.shHalf + armW * 0.45), g.shoulderY + armW * 1.2],
-      [outerX(elbowOut), g.waistY],
-      [outerX(wristOut), g.hipY + g.fig * 0.04],
-      [outerX(wristOut - armW * 0.7), g.hipY + g.fig * 0.045],
-      [outerX(elbowOut - armW * 0.85), g.waistY],
-      [outerX(Math.max(g.bustHalf, g.shHalf * 0.82) - armW * 0.1), g.bustY - g.fig * 0.02],
-    ];
-    const hand: P = [outerX(wristOut - armW * 0.35), g.hipY + g.fig * 0.07];
-    return { d: smoothClosed(pts, 0.45), hand };
-  };
-  const aR = arm(1), aL = arm(-1);
-  const footRx = g.hipHalf * 0.22, footRy = g.fig * 0.014;
-  const footX = g.hipHalf * 0.3;
-  const stroke2 = `stroke="${stroke}" stroke-width="1.5"`;
-  const floorY = g.feetY - footRy * 0.4;
+  for (const s of [1, -1]) {
+    const a = s === 1 ? pose.armR : pose.armL;
+    const e = s === 1 ? pose.elbowR : pose.elbowL;
+    const S: P = [cx + s * (g.shHalf - armW * 0.45), g.shoulderY + armW * 0.6];
+    const E = add(S, dir(s, a), g.fig * 0.17);
+    const fd = dir(s, a - e);
+    const W = add(E, fd, g.fig * 0.145);
+    limb(S, E, armW, armW * 0.8);
+    limb(E, W, armW * 0.78, armW * 0.6);
+    joint(E, armW * 0.42);
+    joint(S, armW * 0.5);
+    joint(add(W, fd, armW * 0.55), armW * 0.55);
+  }
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${STAGE_W} ${STAGE_H}" width="${STAGE_W}" height="${STAGE_H}">
 <defs>
 <linearGradient id="vol" x1="0" x2="1" y1="0" y2="0">
-<stop offset="0" stop-color="#9ea8a3"/><stop offset=".22" stop-color="${fill}"/><stop offset=".42" stop-color="#e3e8e5"/>
-<stop offset=".6" stop-color="${fill}"/><stop offset="1" stop-color="#939d98"/></linearGradient>
-<linearGradient id="arm" x1="0" x2="1" y1="0" y2="0">
-<stop offset="0" stop-color="#a3ada8"/><stop offset=".45" stop-color="#dde3df"/><stop offset="1" stop-color="#9aa49f"/></linearGradient>
+<stop offset="0" stop-color="#9ea8a3"/><stop offset=".22" stop-color="#c9d0cc"/><stop offset=".42" stop-color="#e3e8e5"/>
+<stop offset=".6" stop-color="#c9d0cc"/><stop offset="1" stop-color="#939d98"/></linearGradient>
 <radialGradient id="head" cx=".4" cy=".35" r=".75">
-<stop offset="0" stop-color="#e6ebe8"/><stop offset=".6" stop-color="${fill}"/><stop offset="1" stop-color="#97a19c"/></radialGradient>
+<stop offset="0" stop-color="#e6ebe8"/><stop offset=".6" stop-color="#c9d0cc"/><stop offset="1" stop-color="#97a19c"/></radialGradient>
 <linearGradient id="top" x1="0" x2="0" y1="0" y2="1">
-<stop offset="0" stop-color="#fff" stop-opacity=".0"/><stop offset=".5" stop-color="#fff" stop-opacity=".0"/><stop offset="1" stop-color="#1f2b3a" stop-opacity=".10"/></linearGradient>
+<stop offset=".5" stop-color="#1f2b3a" stop-opacity="0"/><stop offset="1" stop-color="#1f2b3a" stop-opacity=".10"/></linearGradient>
 <radialGradient id="floor"><stop offset="0" stop-color="#1f2b3a" stop-opacity=".28"/><stop offset="1" stop-color="#1f2b3a" stop-opacity="0"/></radialGradient>
+${defs.join('\n')}
 </defs>
-<ellipse cx="${cx}" cy="${floorY}" rx="${g.hipHalf * 1.6}" ry="${g.fig * 0.022}" fill="url(#floor)"/>
-<path d="${aR.d}" fill="url(#arm)" ${stroke2}/><path d="${aL.d}" fill="url(#arm)" ${stroke2}/>
-<circle cx="${aR.hand[0]}" cy="${aR.hand[1]}" r="${armW * 0.55}" fill="url(#head)" ${stroke2}/>
-<circle cx="${aL.hand[0]}" cy="${aL.hand[1]}" r="${armW * 0.55}" fill="url(#head)" ${stroke2}/>
-<ellipse cx="${cx + footX}" cy="${g.feetY - footRy}" rx="${footRx}" ry="${footRy}" fill="url(#arm)" ${stroke2}/>
-<ellipse cx="${cx - footX}" cy="${g.feetY - footRy}" rx="${footRx}" ry="${footRy}" fill="url(#arm)" ${stroke2}/>
-<path d="${body}" fill="url(#vol)" ${stroke2}/>
-<path d="${body}" fill="url(#top)"/>
-<path d="M${cx} ${g.crotchY + 4} L${cx} ${g.crotchY - g.fig * 0.035}" stroke="#8e9893" stroke-width="1.5" stroke-linecap="round" opacity=".6"/>
-<ellipse cx="${cx}" cy="${g.top + g.headR}" rx="${g.headR * 0.8}" ry="${g.headR}" fill="url(#head)" ${stroke2}/>
+${parts.join('\n')}
 </svg>`;
 }
 
