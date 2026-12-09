@@ -20,7 +20,6 @@ const paths: Record<string, ReactNode> = {
   brush: <path d="M14 4l6 6-8 8H6v-6l8-8ZM4 20h4" />,
   search: <><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></>,
   mesh: <path d="M4 5c5 2 11 2 16 0M4 12c5 2 11 2 16 0M4 19c5 2 11 2 16 0M6 4v16M12 5.5v15M18 4v16" />,
-  fit: <><path d="M12 3v3M12 18v3M3 12h3M18 12h3" /><path d="M8 8h8v8H8z" /></>,
   reset: <path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4" />,
   copy: <><rect x="8" y="8" width="12" height="12" rx="2" /><path d="M16 8V4H4v12h4" /></>,
 };

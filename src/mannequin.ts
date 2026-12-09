@@ -20,7 +20,7 @@ export function bodyGeometry(m: Measurements) {
   return { cx, top, fig, px, headR, shoulderY, bustY, waistY, hipY, crotchY, feetY, shHalf, bustHalf, waistHalf, hipHalf };
 }
 
-export type P = [number, number];
+type P = [number, number];
 
 /** Curva chiusa morbida (Catmull-Rom) attraverso i punti. */
 function smoothClosed(pts: P[], t = 0.5) {
@@ -47,30 +47,6 @@ export const DEFAULT_POSE: Pose = POSES[0].pose;
 
 const rad = (d: number) => (d * Math.PI) / 180;
 
-/** Articolazioni del manichino nella posa data, in unità della tela. */
-export function skeleton(m: Measurements, pose: Pose = DEFAULT_POSE) {
-  const g = bodyGeometry(m);
-  const dir = (s: number, deg: number): P => [s * Math.sin(rad(deg)), Math.cos(rad(deg))];
-  const add = (a: P, d: P, k: number): P => [a[0] + d[0] * k, a[1] + d[1] * k];
-  const footRy = g.fig * 0.014;
-  const hipJointY = g.hipY + (g.crotchY - g.hipY) * 0.25;
-  const legLen = g.feetY - footRy * 1.6 - hipJointY;
-  const armW = g.shHalf * 0.27;
-  const side = (s: 1 | -1) => {
-    const a = s === 1 ? pose.armR : pose.armL;
-    const e = s === 1 ? pose.elbowR : pose.elbowL;
-    const H: P = [g.cx + s * g.hipHalf * 0.47, hipJointY];
-    const K = add(H, dir(s, pose.legs), legLen * 0.5);
-    const A = add(K, dir(s, pose.legs * 0.85), legLen * 0.5);
-    const S: P = [g.cx + s * (g.shHalf - armW * 0.45), g.shoulderY + armW * 0.6];
-    const E = add(S, dir(s, a), g.fig * 0.17);
-    const fd = dir(s, a - e);
-    const W = add(E, fd, g.fig * 0.145);
-    return { s, a, e, H, K, A, S, E, W, fd };
-  };
-  return { g, armW, footRy, footRx: g.hipHalf * 0.24, legLen, hipJointY, R: side(1), L: side(-1), dir, add };
-}
-
 export function mannequinSvg(m: Measurements, pose: Pose = DEFAULT_POSE) {
   const g = bodyGeometry(m);
   const { cx } = g;
@@ -93,14 +69,19 @@ export function mannequinSvg(m: Measurements, pose: Pose = DEFAULT_POSE) {
     parts.push(`<path d="M${p(a, w0, 1)} L${p(b, w1, 1)} A${w1 / 2} ${w1 / 2} 0 0 1 ${p(b, w1, -1)} L${p(a, w0, -1)} A${w0 / 2} ${w0 / 2} 0 0 1 ${p(a, w0, 1)}Z" fill="url(#${id})" ${stroke}/>`);
   };
   const joint = (c: P, r: number) => parts.push(`<circle cx="${c[0].toFixed(1)}" cy="${c[1].toFixed(1)}" r="${r.toFixed(1)}" fill="url(#head)" ${stroke}/>`);
+  const dir = (s: number, deg: number): P => [s * Math.sin(rad(deg)), Math.cos(rad(deg))];
   const add = (a: P, d: P, k: number): P => [a[0] + d[0] * k, a[1] + d[1] * k];
 
   // ---- gambe
-  const sk = skeleton(m, pose);
-  const { footRx, footRy } = sk;
+  const footRx = g.hipHalf * 0.24, footRy = g.fig * 0.014;
+  const hipJointY = g.hipY + (g.crotchY - g.hipY) * 0.25;
+  const legLen = g.feetY - footRy * 1.6 - hipJointY;
   const feet: P[] = [];
   const legs: (() => void)[] = [];
-  for (const { s, H, K, A } of [sk.R, sk.L]) {
+  for (const s of [1, -1]) {
+    const H: P = [cx + s * g.hipHalf * 0.47, hipJointY];
+    const K = add(H, dir(s, pose.legs), legLen * 0.5);
+    const A = add(K, dir(s, pose.legs * 0.85), legLen * 0.5);
     feet.push(A);
     legs.push(() => {
       limb(H, K, g.hipHalf * 0.98, g.hipHalf * 0.52);
@@ -131,7 +112,13 @@ export function mannequinSvg(m: Measurements, pose: Pose = DEFAULT_POSE) {
 
   // ---- braccia (davanti al busto)
   const armW = g.shHalf * 0.27;
-  for (const { S, E, W, fd } of [sk.R, sk.L]) {
+  for (const s of [1, -1]) {
+    const a = s === 1 ? pose.armR : pose.armL;
+    const e = s === 1 ? pose.elbowR : pose.elbowL;
+    const S: P = [cx + s * (g.shHalf - armW * 0.45), g.shoulderY + armW * 0.6];
+    const E = add(S, dir(s, a), g.fig * 0.17);
+    const fd = dir(s, a - e);
+    const W = add(E, fd, g.fig * 0.145);
     limb(S, E, armW, armW * 0.8);
     limb(E, W, armW * 0.78, armW * 0.6);
     joint(E, armW * 0.42);

@@ -4,13 +4,11 @@ import { Circle, Group, Image as KImage, Layer as KLayer, Line, Rect, Stage, Tex
 import { uid } from './db';
 import { useBlobUrl, useHtmlImage } from './hooks';
 import { bodyGeometry, DEFAULT_POSE, defaultPlacement, mannequinSvg, svgToDataUrl } from './mannequin';
-import { fitToMannequin } from './fit';
-import { loadImage } from './imaging';
 import { PosePanel } from './PosePanel';
 import { useStore } from './store';
 import { STAGE_H, STAGE_W, type Base, type Item, type Layer, type Outfit, type Pose } from './types';
 import { Chips, Field, Icon, Sheet } from './ui';
-import { COLS, defaultMesh, isDefaultMesh, renderWarp, ROWS, validMesh } from './warp';
+import { COLS, defaultMesh, isDefaultMesh, renderWarp, ROWS } from './warp';
 
 const TAPE = '#efc13a';
 const INK = '#1f2b3a';
@@ -26,7 +24,7 @@ function LayerNode({ layer, url, selected, shaping, scale, attach, onSelect, onC
   const groupRef = useRef<Konva.Group>(null);
   const imgRef = useRef<Konva.Image>(null);
   const [live, setLive] = useState<number[] | null>(null);
-  const mesh = live ?? validMesh(layer.mesh) ?? defaultMesh();
+  const mesh = live ?? layer.mesh ?? defaultMesh();
   // durante il trascinamento dei punti: anteprima più leggera
   const warped = useMemo(() => (img ? renderWarp(img, mesh, live ? 420 : 760) : null), [img, mesh, live]);
 
@@ -155,7 +153,6 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   const [base, setBase] = useState<Base>(settings.photo ? settings.base : 'mannequin');
   const [pose, setPose] = useState<Pose>(settings.pose ?? DEFAULT_POSE);
   const [posing, setPosing] = useState(false);
-  const imgCache = useRef(new Map<string, HTMLImageElement>());
   const [selKey, setSelKey] = useState<string | null>(null);
   const [cat, setCat] = useState<string>('');
   const [saving, setSaving] = useState(false);
@@ -216,31 +213,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
   }, []);
   useEffect(() => { if (!selKey) trRef.current?.nodes([]); }, [selKey]);
 
-  const imageFor = async (itemId: string) => {
-    const url = itemUrls.get(itemId);
-    if (!url) return null;
-    let img = imgCache.current.get(url);
-    if (!img) { img = await loadImage(url); imgCache.current.set(url, img); }
-    return img;
-  };
-  const fitLayer = async (l: Layer, p: Pose = pose): Promise<Layer> => {
-    const item = items.find((i) => i.id === l.itemId);
-    const img = await imageFor(l.itemId);
-    if (!item || !img) return l;
-    const f = fitToMannequin(item, img, settings.measurements, p);
-    return f ? { ...l, ...f } : l;
-  };
-  const fitAll = async (p: Pose = pose) => {
-    const next = await Promise.all(hist.now.map((l) => fitLayer(l, p)));
-    commit(next);
-    flash('Capi adattati alla posa');
-  };
-
-  const addItem = async (i: Item) => {
-    if (base === 'mannequin') {
-      const l = await fitLayer({ key: uid(), itemId: i.id, x: 0, y: 0, w: 0, h: 0, rotation: 0, flip: false });
-      if (l.w > 0) { commit([...hist.now, l]); setSelKey(l.key); return; }
-    }
+  const addItem = (i: Item) => {
     const p = defaultPlacement(i, settings.measurements);
     let { x, y, w, h } = p;
     if (base === 'photo' && photoRect) {
@@ -359,8 +332,7 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
       </div>
 
       {posing && base === 'mannequin' ? (
-        <PosePanel pose={pose} onChange={setPose} canFit={layers.length > 0} onFit={() => void fitAll()}
-          onDone={() => { setPosing(false); void saveSettings({ ...settings, pose }); }} />
+        <PosePanel pose={pose} onChange={setPose} onDone={() => { setPosing(false); void saveSettings({ ...settings, pose }); }} />
       ) : (
         <>
       <div className="tools" aria-label="Capo selezionato">
@@ -372,9 +344,6 @@ export function OutfitEditor({ outfitId, onOpen, onSaved }: {
           </>
         ) : sel ? (
           <>
-            {base === 'mannequin' && (
-              <button className="tool" onClick={async () => update(await fitLayer(sel))}><Icon name="fit" size={20} /><span>Adatta</span></button>
-            )}
             <button className="tool" onClick={() => setShaping(true)}><Icon name="mesh" size={20} /><span>Modella</span></button>
             <button className="tool" onClick={() => move(1)}><Icon name="up" size={20} /><span>Sopra</span></button>
             <button className="tool" onClick={() => move(-1)}><Icon name="down" size={20} /><span>Sotto</span></button>
