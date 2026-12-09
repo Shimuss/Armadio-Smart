@@ -12,7 +12,9 @@ const SLIDERS: { key: keyof Pose; label: string; max: number }[] = [
 
 const same = (a: Pose, b: Pose) => (Object.keys(a) as (keyof Pose)[]).every((k) => Math.round(a[k]) === Math.round(b[k]));
 
-export function PosePanel({ pose, onChange, onDone }: { pose: Pose; onChange: (p: Pose) => void; onDone: () => void }) {
+export function PosePanel({ pose, onChange, onDone, onFit, canFit }: {
+  pose: Pose; onChange: (p: Pose) => void; onDone: () => void; onFit: () => void; canFit: boolean;
+}) {
   const current = POSES.find((p) => same(p.pose, pose))?.name ?? '';
   return (
     <div className="pose-panel">
@@ -30,7 +32,8 @@ export function PosePanel({ pose, onChange, onDone }: { pose: Pose; onChange: (p
           </label>
         ))}
       </div>
-      <p className="hint">I capi non seguono la posa da soli: dopo averla cambiata, usa Modella per adattarli alle braccia e alle gambe.</p>
+      {canFit && <button className="btn" onClick={onFit}>Adatta i capi alla posa</button>}
+      <p className="hint">Adatta riposiziona maglie, vestiti, gonne, pantaloni e scarpe sul manichino. Le rifiniture le fai con Modella.</p>
     </div>
   );
 }

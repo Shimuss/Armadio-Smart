@@ -3,7 +3,7 @@
  * normalizzate del riquadro del capo. Il capo viene ridisegnato a triangoli seguendo
  * una superficie morbida che passa per i punti.
  */
-export const COLS = 3;
+export const COLS = 5;
 export const ROWS = 4;
 const NX = 10;
 const NY = 14;
@@ -15,8 +15,13 @@ export const defaultMesh = (): number[] => {
   return m;
 };
 
-export const isDefaultMesh = (m?: number[]) =>
-  !m || defaultMesh().every((v, k) => Math.abs(v - m[k]) < 1e-4);
+/** Le griglie salvate con un altro numero di punti (versioni vecchie) vengono ignorate. */
+export const validMesh = (m?: number[]) => (m && m.length === COLS * ROWS * 2 ? m : undefined);
+
+export const isDefaultMesh = (m?: number[]) => {
+  const v = validMesh(m);
+  return !v || defaultMesh().every((x, k) => Math.abs(x - v[k]) < 1e-4);
+};
 
 const cr = (p0: number, p1: number, p2: number, p3: number, t: number) =>
   0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
@@ -64,7 +69,8 @@ function affine(s: Pt[], d: Pt[]) {
 export type Warped = { canvas: HTMLCanvasElement | HTMLImageElement; box: [number, number, number, number] };
 
 export function renderWarp(img: HTMLImageElement | HTMLCanvasElement, mesh?: number[], maxDim = 720): Warped {
-  if (!mesh || isDefaultMesh(mesh)) return { canvas: img, box: [0, 0, 1, 1] };
+  if (!validMesh(mesh) || isDefaultMesh(mesh)) return { canvas: img, box: [0, 0, 1, 1] };
+  mesh = mesh!;
   const W = img.width, H = img.height;
   const k = Math.min(1, maxDim / Math.max(W, H));
   const grid: Pt[][] = [];
