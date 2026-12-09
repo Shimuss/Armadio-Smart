@@ -74,7 +74,7 @@ export function ItemSheet({ item, defaultCategory, onClose }: {
     const c = await blobToCanvas(preview, 4000);
     await saveItem({ ...d, name: d.name.trim() || d.category, image: preview, w: c.width, h: c.height });
     haptic(15);
-    toast(item ? 'Modifiche salvate' : 'Appeso nell\'armadio', item ? 'check' : 'hanger');
+    toast(item ? 'Modifiche salvate' : 'Aggiunto all\'armadio', item ? 'check' : 'hanger');
     onClose();
   };
 

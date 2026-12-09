@@ -4,7 +4,7 @@ import { Icon } from './ui';
 const STEPS = [
   {
     title: 'Fotografa i tuoi capi',
-    body: 'Scatta una foto su uno sfondo chiaro: lo sfondo lo tolgo io e il capo finisce appeso nell\'armadio.',
+    body: 'Scatta una foto su uno sfondo chiaro: lo sfondo lo tolgo io e il capo finisce nell\'armadio.',
     art: 'camera',
   },
   {
